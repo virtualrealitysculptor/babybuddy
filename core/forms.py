@@ -613,6 +613,11 @@ class TimerForm(CoreModelForm):
     def __init__(self, *args, **kwargs):
         self.user = kwargs.pop("user")
         super(TimerForm, self).__init__(*args, **kwargs)
+        # Starting a timer needs no details. They are set on the edit form that
+        # follows, and only matter once the timer is stopped.
+        if self.instance.pk is None:
+            del self.fields["purpose"]
+            return
         core_context = (self.instance.context or {}).get(
             models.CORE_CONTEXT_NAMESPACE
         ) or {}

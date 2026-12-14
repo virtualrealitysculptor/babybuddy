@@ -537,7 +537,8 @@ class TimerAdd(PermissionRequiredMixin, CreateView):
         return kwargs
 
     def get_success_url(self):
-        return reverse("core:timer-detail", kwargs={"pk": self.object.pk})
+        # Details for the stop are optional and set right after starting.
+        return reverse("core:timer-update", kwargs={"pk": self.object.pk})
 
 
 class TimerUpdate(CoreUpdateView):
@@ -572,7 +573,7 @@ class TimerAddQuick(PermissionRequiredMixin, RedirectView):
             instance.child = models.Child.objects.first()
         instance.save()
         self.url = request.GET.get(
-            "next", reverse("core:timer-detail", args={instance.id})
+            "next", reverse("core:timer-update", args={instance.id})
         )
         return super(TimerAddQuick, self).get(request, *args, **kwargs)
 
