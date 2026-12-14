@@ -573,6 +573,21 @@ class TemperatureForm(CoreModelForm, TaggableModelForm):
 
 
 class TimerForm(CoreModelForm):
+    PURPOSE_CHOICES = [
+        ("", _("None")),
+        ("Feeding", _("Feeding")),
+        ("Pumping", _("Pumping")),
+        ("Sleep", _("Sleep")),
+        ("TummyTime", _("Tummy Time")),
+    ]
+
+    purpose = forms.ChoiceField(
+        choices=PURPOSE_CHOICES,
+        required=False,
+        label=_("Purpose"),
+        help_text=_("What the timer is for. Preselects the entry type when stopped."),
+    )
+
     class Meta:
         model = models.Timer
         fields = ["child", "name", "start"]
@@ -584,17 +599,39 @@ class TimerForm(CoreModelForm):
     def __init__(self, *args, **kwargs):
         self.user = kwargs.pop("user")
         super(TimerForm, self).__init__(*args, **kwargs)
+        core_context = (self.instance.context or {}).get(
+            models.CORE_CONTEXT_NAMESPACE
+        ) or {}
+        self.fields["purpose"].initial = core_context.get("model", "")
 
     def save(self, commit=True):
         instance = super(TimerForm, self).save(commit=False)
+        self.apply_purpose(instance)
         if instance.user_id is None:
             instance.user = self.user
             instance.save()
         else:
             # Editing a timer does not change its owner, including an owner
             # changed by someone else while the form was open.
-            instance.save(update_fields=self._meta.fields)
+            instance.save(update_fields=self._meta.fields + ["context"])
         return instance
+
+    def apply_purpose(self, instance):
+        """
+        Store the chosen purpose in the core context namespace, keeping other
+        namespaces and already stored fields for the same model.
+        """
+        purpose = self.cleaned_data.get("purpose")
+        context = dict(instance.context or {})
+        core_context = context.get(models.CORE_CONTEXT_NAMESPACE) or {}
+        if not purpose:
+            context.pop(models.CORE_CONTEXT_NAMESPACE, None)
+        elif core_context.get("model") != purpose:
+            context[models.CORE_CONTEXT_NAMESPACE] = {
+                "version": models.CORE_CONTEXT_VERSION,
+                "model": purpose,
+            }
+        instance.context = context or None
 
 
 class TummyTimeForm(CoreModelForm, TaggableModelForm):

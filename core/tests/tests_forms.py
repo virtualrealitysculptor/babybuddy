@@ -979,6 +979,39 @@ class TimerFormsTestCase(FormsTestCaseBase):
         timer.refresh_from_db()
         self.assertEqual(timer.context, context)
 
+    def test_add_with_purpose(self):
+        params = {
+            "child": self.child.id,
+            "name": "Bottle",
+            "start": self.localtime_string(),
+            "purpose": "Feeding",
+        }
+        page = self.c.post("/timers/add/", params, follow=True)
+        self.assertEqual(page.status_code, 200)
+        timer = models.Timer.objects.get(name="Bottle")
+        self.assertEqual(
+            timer.context,
+            {"_babybuddy": {"version": 1, "model": "Feeding"}},
+        )
+        page = self.c.get("/feedings/add/?timer={}".format(timer.id))
+        self.assertEqual(page.status_code, 200)
+
+    def test_edit_purpose_keeps_other_context(self):
+        context = {"_babybuddy-alexa": {"intent": "feeding"}}
+        timer = models.Timer.objects.create(user=self.user, context=context)
+        params = {
+            "start": self.localtime_string(timer.start),
+            "purpose": "Sleep",
+        }
+        self.c.post("/timers/{}/edit/".format(timer.id), params, follow=True)
+        timer.refresh_from_db()
+        self.assertEqual(timer.context["_babybuddy-alexa"], context["_babybuddy-alexa"])
+        self.assertEqual(timer.context["_babybuddy"]["model"], "Sleep")
+        params["purpose"] = ""
+        self.c.post("/timers/{}/edit/".format(timer.id), params, follow=True)
+        timer.refresh_from_db()
+        self.assertEqual(timer.context, context)
+
 
 class ValidationsTestCase(FormsTestCaseBase):
     def test_validate_date(self):
