@@ -25,4 +25,21 @@
         <h1>{% trans "Start Timer" %}</h1>
     {% endif %}
     {% include "babybuddy/form.html" %}
+    <script>
+        (function () {
+            var purpose = document.getElementById("id_purpose");
+            if (!purpose) { return; }
+            function update() {
+                ["feeding", "pumping", "sleep", "tummytime"].forEach(function (prefix) {
+                    var show = purpose.value.toLowerCase() === prefix;
+                    document.querySelectorAll('[name^="' + prefix + '_"]').forEach(function (input) {
+                        var row = input.closest(".row");
+                        if (row) { row.classList.toggle("d-none", !show); }
+                    });
+                });
+            }
+            purpose.addEventListener("change", update);
+            update();
+        })();
+    </script>
 {% endblock %}

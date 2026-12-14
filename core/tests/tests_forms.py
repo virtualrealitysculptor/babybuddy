@@ -996,6 +996,42 @@ class TimerFormsTestCase(FormsTestCaseBase):
         page = self.c.get("/feedings/add/?timer={}".format(timer.id))
         self.assertEqual(page.status_code, 200)
 
+    def test_add_with_purpose_details_prefills_entry(self):
+        params = {
+            "child": self.child.id,
+            "name": "Bottle",
+            "start": self.localtime_string(),
+            "purpose": "Feeding",
+            "feeding_type": "formula",
+            "feeding_method": "bottle",
+            "feeding_amount": "",
+            "sleep_nap": "false",
+        }
+        self.c.post("/timers/add/", params, follow=True)
+        timer = models.Timer.objects.get(name="Bottle")
+        self.assertEqual(
+            timer.context["_babybuddy"]["fields"],
+            {"type": "formula", "method": "bottle"},
+        )
+        page = self.c.get("/feedings/add/?timer={}".format(timer.id))
+        self.assertEqual(page.context["form"].initial["type"], "formula")
+        self.assertEqual(page.context["form"].initial["method"], "bottle")
+        page = self.c.get("/timers/{}/edit/".format(timer.id))
+        self.assertEqual(page.context["form"].initial["feeding_type"], "formula")
+
+    def test_sleep_purpose_nap_value(self):
+        params = {
+            "name": "Night",
+            "start": self.localtime_string(),
+            "purpose": "Sleep",
+            "sleep_nap": "false",
+        }
+        self.c.post("/timers/add/", params, follow=True)
+        timer = models.Timer.objects.get(name="Night")
+        self.assertEqual(timer.context["_babybuddy"]["fields"], {"nap": False})
+        page = self.c.get("/sleep/add/?timer={}".format(timer.id))
+        self.assertIs(page.context["form"].initial["nap"], False)
+
     def test_edit_purpose_keeps_other_context(self):
         context = {"_babybuddy-alexa": {"intent": "feeding"}}
         timer = models.Timer.objects.create(user=self.user, context=context)

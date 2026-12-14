@@ -573,6 +573,15 @@ class TemperatureForm(CoreModelForm, TaggableModelForm):
 
 
 class TimerForm(CoreModelForm):
+    # Entry fields that can be set when a timer is started, per purpose. They
+    # appear in the form named like `feeding_type` and are only used for the
+    # selected purpose. All are optional, the entry form can still change them.
+    PURPOSE_FIELDS = {
+        "Feeding": ("type", "method", "amount", "notes"),
+        "Pumping": ("amount", "notes"),
+        "Sleep": ("nap", "notes"),
+        "TummyTime": ("milestone", "notes"),
+    }
     PURPOSE_CHOICES = [
         ("", _("None")),
         ("Feeding", _("Feeding")),
@@ -580,12 +589,13 @@ class TimerForm(CoreModelForm):
         ("Sleep", _("Sleep")),
         ("TummyTime", _("Tummy Time")),
     ]
+    NAP_CHOICES = [("", _("Automatic")), ("true", _("Nap")), ("false", _("Night"))]
 
     purpose = forms.ChoiceField(
         choices=PURPOSE_CHOICES,
         required=False,
         label=_("Purpose"),
-        help_text=_("What the timer is for. Preselects the entry type when stopped."),
+        help_text=_("What the timer is for. Preselects the entry when stopped."),
     )
 
     class Meta:
@@ -596,17 +606,76 @@ class TimerForm(CoreModelForm):
             "start": DateTimeInput(),
         }
 
+    @staticmethod
+    def purpose_field_name(purpose, name):
+        return "{}_{}".format(purpose.lower(), name)
+
     def __init__(self, *args, **kwargs):
         self.user = kwargs.pop("user")
         super(TimerForm, self).__init__(*args, **kwargs)
         core_context = (self.instance.context or {}).get(
             models.CORE_CONTEXT_NAMESPACE
         ) or {}
-        self.fields["purpose"].initial = core_context.get("model", "")
+        saved_purpose = core_context.get("model", "")
+        saved_fields = core_context.get("fields", {})
+        self.fields["purpose"].initial = saved_purpose
+        for purpose, names in self.PURPOSE_FIELDS.items():
+            model = models.timer_context_model(purpose)
+            for name in names:
+                field = self.build_purpose_field(model, name)
+                key = self.purpose_field_name(purpose, name)
+                self.fields[key] = field
+                if saved_purpose == purpose and name in saved_fields:
+                    value = saved_fields[name]
+                    if name == "nap":
+                        value = "true" if value else "false"
+                    self.initial[key] = value
+
+    @staticmethod
+    def build_purpose_field(model, name):
+        if name == "nap":
+            return forms.TypedChoiceField(
+                choices=TimerForm.NAP_CHOICES,
+                coerce=lambda value: value == "true",
+                empty_value=None,
+                required=False,
+                label=model._meta.get_field(name).verbose_name,
+            )
+        widget = None
+        if name in ("type", "method"):
+            widget = PillRadioSelect()
+        elif name == "notes":
+            widget = forms.Textarea(attrs={"rows": 3})
+        return model._meta.get_field(name).formfield(required=False, widget=widget)
+
+    def clean(self):
+        cleaned_data = super(TimerForm, self).clean()
+        purpose = cleaned_data.get("purpose")
+        fields = {}
+        for name in self.PURPOSE_FIELDS.get(purpose, ()):
+            value = cleaned_data.get(self.purpose_field_name(purpose, name))
+            if value not in (None, ""):
+                fields[name] = value
+        self.purpose_context = (
+            {
+                "version": models.CORE_CONTEXT_VERSION,
+                "model": purpose,
+                **({"fields": fields} if fields else {}),
+            }
+            if purpose
+            else None
+        )
+        return cleaned_data
 
     def save(self, commit=True):
         instance = super(TimerForm, self).save(commit=False)
-        self.apply_purpose(instance)
+        # Other namespaces are owned by other applications and stay as they are.
+        context = dict(instance.context or {})
+        if self.purpose_context:
+            context[models.CORE_CONTEXT_NAMESPACE] = self.purpose_context
+        else:
+            context.pop(models.CORE_CONTEXT_NAMESPACE, None)
+        instance.context = context or None
         if instance.user_id is None:
             instance.user = self.user
             instance.save()
@@ -615,23 +684,6 @@ class TimerForm(CoreModelForm):
             # changed by someone else while the form was open.
             instance.save(update_fields=self._meta.fields + ["context"])
         return instance
-
-    def apply_purpose(self, instance):
-        """
-        Store the chosen purpose in the core context namespace, keeping other
-        namespaces and already stored fields for the same model.
-        """
-        purpose = self.cleaned_data.get("purpose")
-        context = dict(instance.context or {})
-        core_context = context.get(models.CORE_CONTEXT_NAMESPACE) or {}
-        if not purpose:
-            context.pop(models.CORE_CONTEXT_NAMESPACE, None)
-        elif core_context.get("model") != purpose:
-            context[models.CORE_CONTEXT_NAMESPACE] = {
-                "version": models.CORE_CONTEXT_VERSION,
-                "model": purpose,
-            }
-        instance.context = context or None
 
 
 class TummyTimeForm(CoreModelForm, TaggableModelForm):
